@@ -6,11 +6,14 @@ UNICA casa da conversao reais <-> centavos (regra 3 do `.clinerules`):
 - `19.99` -> `1999` (nunca `int(float * 100)`, que daria `1998`).
 """
 
+import re
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+_CPF_CNPJ_RE = re.compile(r"^[\d.\-/\s]+$")
 
 
 def reais_para_centavos(valor: Decimal | str | int) -> int:
@@ -48,11 +51,33 @@ def centavos_para_reais_str(centavos: int) -> str:
 CentsPositive = Annotated[int, Field(strict=True, gt=0)]
 
 
-class ChargeCreate(BaseModel):
-    """Entrada de `POST /charges` (Fase 4): valor sempre em centavos inteiros."""
+class CustomerInput(BaseModel):
+    """Cliente do Asaas: nome + CPF (11 digitos) ou CNPJ (14 digitos)."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
+    cpf_cnpj: str = Field(min_length=11, max_length=18)
+
+    @field_validator("cpf_cnpj")
+    @classmethod
+    def _normalizar_documento(cls, valor: str) -> str:
+        """Aceita pontuacao (. - /) e devolve somente os digitos."""
+        if not _CPF_CNPJ_RE.fullmatch(valor):
+            raise ValueError("cpf_cnpj deve conter apenas digitos e pontuacao . - /")
+        digitos = re.sub(r"\D", "", valor)
+        if len(digitos) not in (11, 14):
+            raise ValueError("cpf_cnpj deve ter 11 digitos (CPF) ou 14 digitos (CNPJ)")
+        return digitos
+
+
+class ChargeCreate(BaseModel):
+    """Entrada de `POST /charges`: cliente, valor em centavos inteiros e vencimento."""
+
+    customer: CustomerInput
     amount_cents: CentsPositive
     description: str | None = Field(default=None, max_length=255)
+    due_date: date
     external_reference: str | None = Field(default=None, max_length=255)
 
 
@@ -72,3 +97,18 @@ class ChargeResponse(BaseModel):
     external_reference: str | None
     description: str | None
     created_at: datetime
+
+
+class PixQrCodeResponse(BaseModel):
+    """QR Code Pix devolvido pelo Asaas (nao persistido no banco)."""
+
+    payload: str | None = None
+    encoded_image: str | None = None
+    expiration_date: str | None = None
+
+
+class ChargeCreatedResponse(ChargeResponse):
+    """Saida de `POST /charges`: cobranca salva + `invoice_url` + QR Code."""
+
+    invoice_url: str | None = None
+    pix_qr_code: PixQrCodeResponse | None = None
