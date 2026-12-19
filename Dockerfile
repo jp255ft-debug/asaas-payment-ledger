@@ -11,6 +11,7 @@ WORKDIR /app
 # Copiamos o pacote antes do `pip install .` porque o setuptools precisa achar `app*`.
 COPY pyproject.toml ./
 COPY app ./app
+COPY scripts ./scripts
 
 RUN pip install --no-cache-dir .
 
