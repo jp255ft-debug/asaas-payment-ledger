@@ -1,0 +1,13 @@
+# Normaliza fim de linha: LF no repositorio (obrigatorio para Makefile/Dockerfile
+# rodarem dentro do container Linux). Scripts Windows, se existirem, ficam CRLF.
+* text=auto eol=lf
+*.md text eol=lf
+*.py text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf

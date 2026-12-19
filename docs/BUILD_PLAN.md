@@ -1,0 +1,211 @@
+# Plano de Construção — asaas-payment-ledger
+
+Roteiro de obra em 7 fases. Cada fase é um bloco fechado de arquivos; a próxima só abre quando o critério de aceite for validado com comando real no terminal.
+
+Arquivos de controle (sempre ler os três antes de agir):
+
+- `.clinerules/01-project-rules.md` — leis invioláveis, lidas automaticamente pelo Cline em toda conversa.
+- `docs/asaas-spec.md` — contrato real da API v3 do Asaas Sandbox (anti-alucinação).
+- `docs/BUILD_PLAN.md` — este roteiro, com checkboxes de estado.
+
+## Como operar (protocolo do Cline)
+
+1. Abrir uma tarefa limpa (**New Task**) a cada fase e pedir: *"Leia `docs/BUILD_PLAN.md`, `docs/asaas-spec.md` e `.clinerules/01-project-rules.md` e execute apenas a próxima fase marcada com `[ ]`."*
+2. Antes de codar, conferir em **Plan Mode**: o plano precisa listar exatamente os arquivos da fase.
+3. Ao concluir: rodar o comando de aceite, marcar `[x]` na fase e no bloco de aceite (edição pontual, nunca reescrita total), e fazer o commit `fase N: <resumo>`.
+4. Se algo quebrar: colar o erro cru do terminal e pedir *"Corrija esse erro sem alterar o escopo da Fase N e sem desativar nenhuma regra do `.clinerules`."*
+5. O agente **nunca** cria, edita ou imprime o `.env` real; só existe `.env.example` no repositório.
+
+## Mapa das fases
+
+- [x] **Fase 1** — Governança (regras, spec, build plan, `.env.example`, `.gitignore`, `.clineignore`, `.gitattributes`)
+- [ ] **Fase 2** — Esqueleto Docker + FastAPI + PostgreSQL *(arquivos criados e `/health` validado fora do Docker; falta o aceite `docker compose up`/`down`)*
+- [ ] **Fase 3** — Banco (4 tabelas), moldes de dinheiro (`Decimal` ↔ centavos) e repositório
+- [ ] **Fase 4** — Cliente Asaas Sandbox e rota `POST /charges`
+- [ ] **Fase 5** — Webhooks com trava de duplicidade + simulador local
+- [ ] **Fase 6** — Ledger (partidas dobradas) + conciliação ativa
+- [ ] **Fase 7** — Suíte de testes automatizados
+
+## Equivalência de comandos (WSL/Git Bash x Windows/PowerShell)
+
+| Ação | WSL / Git Bash (`make`) | PowerShell (Windows, em `C:\Source\Repos\asaas-payment-ledger`) |
+|---|---|---|
+| Subir a stack | `make up` | `docker compose up -d --build` |
+| Derrubar | `make down` | `docker compose down` |
+| Logs da API | `make logs` | `docker compose logs -f api` |
+| Banco interativo | `make psql` | `docker compose exec db psql -U asaas -d asaas_ledger` |
+| Tabelas | (no psql) `\dt` | `docker compose exec db psql -U asaas -d asaas_ledger -c "\dt"` |
+| Testes | `make test` | `docker compose exec api python -m pytest -q` |
+| Health | `curl -s http://localhost:8000/health` | `Invoke-RestMethod http://localhost:8000/health` |
+| Simular webhook | `make sim-webhook` | `docker compose exec api python scripts/simulate_webhook.py --times 10` |
+
+Notas específicas de Windows:
+
+- `make` pode não existir no PowerShell: usar os comandos diretos da coluna da direita a partir de `cd C:\Source\Repos\asaas-payment-ledger`.
+- No PowerShell, `curl` é apelido de `Invoke-WebRequest`. Para o curl de verdade, escrever `curl.exe` — ex.: `curl.exe -s -o NUL -w "%{http_code}" http://localhost:8000/health`.
+- Docker Desktop precisa estar aberto e com *Settings → Resources → WSL Integration* ligado para usar `docker`/`make` dentro do WSL.
+- Porta do Postgres no host é **5434** (a 5433 já é usada pelo PostgreSQL 16 local do WSL). O `.env` precisa bater com o modo escolhido:
+  - **Docker (padrão):** `DATABASE_URL=postgresql+psycopg://asaas:asaas@localhost:5434/asaas_ledger` (host); dentro do container o compose injeta `DOCKER_DATABASE_URL=...@db:5432/...`.
+  - **Plano B nativo (`make dev`):** `DATABASE_URL=postgresql+psycopg://postgres:<senha>@localhost:5433/asaas_ledger`.
+- Para webhook real do Asaas é obrigatório túnel HTTPS (`cloudflared tunnel --url http://localhost:8000`) — o Asaas não enxerga `localhost`. Sem túnel, usar o simulador local da Fase 5.
+
+## Fase 1 — Governança (nenhum código Python)
+
+- [x] `.clinerules/01-project-rules.md`
+- [x] `docs/asaas-spec.md`
+- [x] `docs/BUILD_PLAN.md`
+- [x] `.env.example`
+- [x] `.gitignore`
+- [x] `.clineignore`
+- [x] `.gitattributes` (`* text=auto eol=lf` — o `Makefile` e os `.py` precisam de LF para rodar no container Linux; arquivos criados no Windows saem com CRLF)
+- [x] `git init -b main` + `git config --local user.name` / `user.email` do GitHub do dono do projeto *(configuração local pendente: aguarda nome/e-mail reais do dono do projeto)*
+
+Travas registradas nesta fase:
+
+- Endpoints oficiais da API v3 são em inglês: `POST /v3/customers`, `POST /v3/payments`, `GET /v3/payments`, `GET /v3/payments/{id}`, `GET /v3/payments/{id}/pixQrCode`. **`/v3/cobranças` não existe.**
+- Headers obrigatórios: `access_token` (apiKey, sem `Bearer`) e `User-Agent: asaas-payment-ledger-v1`.
+- `.env` real nunca é criado pelo agente: o dono duplica `.env.example` e cola a chave do Sandbox fora do chat.
+
+Validação (rodar e colar a saída real):
+
+- WSL: `git check-ignore -v .env` → deve exibir a regra do `.gitignore` (prova de que o `.env` nunca será commitado).
+- PowerShell: `Copy-Item .env.example .env` e depois `git check-ignore -v .env`.
+- `git status --short` mostra só os arquivos de governança (e nenhum segredo).
+
+## Fase 2 — Esqueleto Docker + FastAPI + PostgreSQL
+
+Arquivos: `Dockerfile`, `docker-compose.yml`, `pyproject.toml`, `Makefile`, `app/__init__.py`, `app/core/__init__.py`, `app/core/config.py`, `app/core/database.py`, `app/main.py` (+ `.dockerignore`, exceção aprovada: impede que `.env`/`.git` entrem no contexto de build).
+
+Detalhes obrigatórios:
+
+- Compose com 2 serviços: `db` (`postgres:16-alpine`, host `5434` → container `5432`, volume nomeado, healthcheck `pg_isready`) e `api` (build do `Dockerfile`, porta `8000`, `depends_on: db (service_healthy)`, `DATABASE_URL=$DOCKER_DATABASE_URL`).
+- `config.py`: `pydantic-settings` lendo `.env`; campos `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `ASAAS_BASE_URL`, `ASAAS_USER_AGENT`, `DATABASE_URL`, `LOG_LEVEL`; falha na importação se faltar chave obrigatória.
+- `database.py`: engine **síncrono** SQLAlchemy 2.x (`postgresql+psycopg://`), `SessionLocal`, dependency `get_db()`, `init_db()` chamando `Base.metadata.create_all`.
+- `main.py`: `FastAPI(title="asaas-payment-ledger")`; `init_db()` no startup; `GET /health` executa `SELECT 1` e responde `{"status":"ok","database":"connected"}` (ou HTTP 503 com `{"status":"error","database":"disconnected"}`).
+- `Makefile` (`.RECIPEPREFIX := >`): alvos `up`, `down`, `logs`, `psql`, `dev` (uvicorn nativo em plano B), `test`, `sim-webhook`.
+- `pyproject.toml`: `requires-python >=3.12`; deps `fastapi`, `uvicorn[standard]`, `sqlalchemy>=2`, `psycopg[binary]`, `pydantic>=2`, `pydantic-settings`, `httpx`, `python-dotenv`; dev: `pytest`, `respx`, `ruff`.
+
+Aceite:
+
+- [ ] `make up` (ou `docker compose up -d --build`) sobe os 2 serviços sem erro. *(pendente: Docker Desktop parado e WSL Integration desligada nesta máquina em 2026-12-18)*
+- [ ] `http://localhost:8000/docs` abre no navegador sem erro. *(HTTP 200 validado em servidor uvicorn temporário fora do Docker)*
+- [x] `GET /health` devolve `{"status":"ok","database":"connected"}`. *(validado contra Postgres 16 real em cluster temporário; 503 `{"status":"error","database":"disconnected"}` quando o banco cai; falta repetir via compose)*
+- [ ] `make down` (ou `docker compose down`) derruba tudo limpo. *(depende do item `make up`)*
+
+Validação feita sem Docker (2026-12-18): `py_compile` OK; YAML/TOML parseiam; `make -n` imprime os comandos certos; `pip install .` num venv temporário instalou `asaas-payment-ledger==0.1.0` com fastapi 0.168.3 / sqlalchemy 2.1.10 / psycopg 3.3.10; `import app.core.config` falha sem as chaves; recusa `ASAAS_BASE_URL` de produção e `LOG_LEVEL` inválido; log de startup sem segredo (`***`).
+
+## Fase 3 — Banco (4 tabelas), moldes de dinheiro e repositório
+
+Arquivos: `app/models/__init__.py`, `app/models/tables.py`, `app/schemas/__init__.py`, `app/schemas/payment_schemas.py`, `app/repositories/__init__.py`, `app/repositories/payment_repo.py`.
+
+Tabelas (todas com `id` inteiro PK e timestamps):
+
+- `charges`: `asaas_payment_id` (único), `asaas_customer_id`, `billing_type`, `amount_cents` (BIGINT), `net_amount_cents` (BIGINT, nulo até liquidar), `status`, `due_date`, `external_reference`, `description`.
+- `webhook_events`: `event_id` (**UNIQUE**), `event_type`, `payment_id`, `raw_payload` (JSONB), `received_at`, `processed_at` (nulo = pendente), `process_error`.
+- `ledger_entries`: `webhook_event_id` (FK), `charge_id` (FK, nulo quando não houver), `entry_type`, `account`, `direction` (`debit`/`credit`), `amount_cents` (BIGINT), `created_at`. **UNIQUE(`webhook_event_id`, `entry_type`, `account`)**. Sem update/delete.
+- `reconciliation_logs`: `started_at`, `finished_at`, `checked_count`, `recovered_count`, `details` (JSONB).
+
+`payment_schemas.py` (única casa da conversão):
+
+- `reais_para_centavos(valor: Decimal | str | int) -> int` usando `Decimal(str(valor)) * 100` com `ROUND_HALF_UP`; se receber `float`, levantar `TypeError` (zero `float`).
+- `centavos_para_reais_str(centavos: int) -> str` (ex.: `1999` → `"19.99"`).
+- Schemas Pydantic v2 de entrada/saída HTTP (usar `amount_cents: int` na API).
+
+`payment_repo.py`: único arquivo que usa `Session`; funções para criar/obter cobrança, inserir evento de webhook ignorando duplicata (`ON CONFLICT (event_id) DO NOTHING`), listar eventos pendentes, inserir lançamentos do ledger, somar lançamentos, registrar conciliação.
+
+Aceite:
+
+- [ ] `make up` (rebuild) e `\dt` mostram as 4 tabelas: `charges`, `webhook_events`, `ledger_entries`, `reconciliation_logs`.
+- [ ] `docker compose exec api python -c "from app.schemas.payment_schemas import reais_para_centavos; print(reais_para_centavos('19.99'))"` imprime `1999`.
+- [ ] `reais_para_centavos(19.99)` (float) levanta `TypeError`.
+
+## Fase 4 — Cliente Asaas Sandbox e rota `POST /charges`
+
+Arquivos: `app/services/__init__.py`, `app/services/asaas_client.py`, `app/api/__init__.py`, `app/api/routes_charges.py` (e registro do router em `app/main.py`).
+
+Detalhes obrigatórios:
+
+- `asaas_client.py`: `httpx.Client` **síncrono** com `base_url=settings.ASAAS_BASE_URL` e headers fixos `access_token` e `User-Agent`; JSON lido com `parse_float=Decimal`; métodos `create_customer`, `create_payment`, `get_payment`, `list_payments(status, limit, offset)`, `get_pix_qr_code(payment_id)`; GET sem body; erro não-2xx vira `AsaasError` sem expor a chave.
+- `POST /charges`: corpo `{"customer": {"name": "...", "cpf_cnpj": "..."}, "amount_cents": 1999, "description": "...", "due_date": "YYYY-MM-DD"}`. Cria cliente em `POST /v3/customers`, cria cobrança Pix em `POST /v3/payments` (`billingType: "PIX"`, `value` em reais derivado de `amount_cents` com `Decimal`), grava em `charges` e devolve o `asaas_payment_id` (`pay_...`), status, `amount_cents` e `invoice_url`.
+
+Aceite:
+
+- [ ] Em `http://localhost:8000/docs`, `POST /charges` com `amount_cents = 1999` devolve um `pay_...`.
+- [ ] A cobrança de R$ 19,99 aparece no painel `sandbox.asaas.com` com o mesmo ID.
+- [ ] No banco, `charges.amount_cents` = `1999`.
+
+## Fase 5 — Webhooks com trava de duplicidade + simulador local
+
+Arquivos: `app/api/routes_webhooks.py`, `scripts/simulate_webhook.py` (e registro do router em `app/main.py`).
+
+Detalhes obrigatórios:
+
+- `POST /webhooks/asaas`: valida `asaas-access-token` contra `ASAAS_WEBHOOK_TOKEN` com `hmac.compare_digest` (ausente/errado → `401`); grava o JSON bruto em `webhook_events` ignorando `event_id` repetido; responde `200 OK` (`{"received": true, "duplicate": false|true}`) sem chamadas externas na requisição.
+- `scripts/simulate_webhook.py`: envia o JSON real do Asaas (`id` `evt_...`, `event`, `dateCreated`, `payment`) para `http://localhost:8000/webhooks/asaas` com o token correto; aceita `--times N` e dispara em paralelo (`ThreadPoolExecutor`); imprime o código HTTP de cada disparo.
+
+Aceite:
+
+- [ ] Com token errado: `401 Unauthorized`.
+- [ ] `make sim-webhook` (10 disparos idênticos): apenas **1** linha em `webhook_events` para aquele `evt_...` (`SELECT count(*) FROM webhook_events WHERE event_id = '...';`).
+
+## Fase 6 — Ledger (partidas dobradas) + conciliação ativa
+
+Arquivos: `app/services/payment_service.py`, `app/services/reconcile_service.py`, e novas rotas `GET /ledger` e `POST /reconcile` em `app/api/routes_charges.py`.
+
+Plano de contas e lançamentos (valores em centavos; `A` = `payment.value`, `N` = `payment.netValue`, `F` = `A - N`):
+
+- `PAYMENT_CONFIRMED`: débito `asaas_receivable` A / crédito `revenue` A → soma **0** (dinheiro confirmado, ainda não disponível).
+- `PAYMENT_RECEIVED`: garante que o par de reconhecimento de receita exista (cria-o se o CONFIRMED não veio) e lança a liquidação: crédito `asaas_receivable` A / débito `cash_available` N / débito `asaas_fee` F → soma **0**.
+- `PAYMENT_REFUNDED`: débito `revenue` A / crédito `cash_available` A → soma **0**.
+- Qualquer outro evento: marca `processed_at` e não gera lançamento.
+
+Regras:
+
+- `process_event(webhook_event)` é idempotente: se `processed_at` já preenchido, retorna sem fazer nada; se já existirem lançamentos do evento (unique), apenas conclui.
+- `GET /ledger` devolve os lançamentos e o resumo: `total_debit_cents`, `total_credit_cents`, `balance_cents` (deve ser **0**), com totais por conta.
+- `reconcile_service.run()`: (a) reprocessa `webhook_events` com `processed_at IS NULL`; (b) consulta `GET /v3/payments?status=RECEIVED` e `status=CONFIRMED` (paginado, `limit<=100`) e, para cada cobrança paga sem lançamento, grava um evento sintético em `webhook_events` com `event_id = "reconcile_<payment_id>_<status>"` (mesma trava UNIQUE) e processa pelo `payment_service`; (c) grava `reconciliation_logs` com `checked_count`, `recovered_count` e `details`.
+
+Aceite:
+
+- [ ] `GET /ledger` após webhook simulado mostra `balance_cents = 0`.
+- [ ] Marcar cobrança como paga direto no painel `sandbox.asaas.com` (sem webhook) e chamar `POST /reconcile` → o sistema baixa e registra a cobrança sozinho.
+- [ ] Rodar `POST /reconcile` duas vezes seguidas não duplica lançamentos.
+
+## Fase 7 — Suíte de testes automatizados
+
+Arquivos: `tests/conftest.py`, `tests/test_idempotency.py`, `tests/test_ledger_balance.py`, `tests/test_reconciliation.py`.
+
+Detalhes obrigatórios:
+
+- `conftest.py`: usa `TEST_DATABASE_URL` (banco `asaas_ledger_test`, nunca o de desenvolvimento); cria/destrói o schema a cada sessão e limpa tabelas entre testes; `TestClient` do FastAPI com `get_db` sobrescrito; helper para montar payload de webhook do Asaas.
+- `test_idempotency.py`: 10 POSTs idênticos com o mesmo `evt_...` → 1 linha em `webhook_events`, 1 conjunto de lançamentos no ledger, nenhum crédito duplicado.
+- `test_ledger_balance.py`: para `19.99` → `1999` (e rejeição de `float`); após CONFIRMED e RECEIVED, soma de débitos + créditos = `0` e o líquido em `cash_available` = `netValue` - tarifa corretamente.
+- `test_reconciliation.py`: cobrança paga no Asaas sem webhook é recuperada por `run()`; HTTP do Asaas mockado com `respx`; segunda execução não duplica nada.
+
+Aceite:
+
+- [ ] `make test` (ou `docker compose exec api python -m pytest -q`) com 100% dos testes passando, **0 skipped** e sem warnings.
+- [ ] Nenhum teste chama o Sandbox real (tudo mockado com `respx`).
+
+## Armadilhas conhecidas (checar antes de cada fase)
+
+| Armadilha | Como evitar |
+|---|---|
+| `float` em dinheiro (`int(19.99 * 100)` = `1998`) | `Decimal(str(x)) * 100` com `ROUND_HALF_UP`; `payment_schemas.py` rejeita `float` |
+| Path errado `/v3/cobranças` | Sempre `/v3/payments` (ver `docs/asaas-spec.md`) |
+| Chamada sem `User-Agent` ou com `Bearer` no token | Headers fixos no `asaas_client.py`: `access_token` + `User-Agent: asaas-payment-ledger-v1` |
+| `GET` com body (Asaas devolve `403`) | Nunca enviar `json=` em GET |
+| SQLAlchemy async (`MissingGreenlet`) | Só `def` + engine síncrono + `psycopg` v3 |
+| Agente criando `.env` real | Só existe `.env.example`; `.env` é criado pelo dono e está bloqueado no `.gitignore`/`.clineignore` |
+| Agente mexendo em arquivo de outra fase | Escopo fechado por fase; pare e pergunte |
+| Assumir webhook real sem túnel | `cloudflared tunnel --url http://localhost:8000`; localmente, `scripts/simulate_webhook.py` |
+| Docker Desktop desligado / WSL sem integração | Usar `docker compose` pelo PowerShell ou ativar WSL Integration; plano B nativo: `make dev` com o Postgres 16 local (porta 5433) |
+| Porta 5433 ocupada pelo Postgres local do WSL | Compose publica o Postgres do projeto em `5434` |
+| Testes apagando dados de desenvolvimento | `pytest` só usa `TEST_DATABASE_URL` (`asaas_ledger_test`) |
+| `curl` no PowerShell é `Invoke-WebRequest` | Usar `Invoke-RestMethod` ou `curl.exe` |
+| Commits com autor errado | `git config --local user.name/user.email` logo após `git init -b main` |
+
+## Histórico de validação
+
+- **Fase 1 (2026-12-18)** — arquivos de governança criados: `.clinerules/01-project-rules.md`, `docs/asaas-spec.md`, `docs/BUILD_PLAN.md`, `.env.example`, `.gitignore`, `.clineignore`. Validado com `git check-ignore -v .env` (regra do `.gitignore` aplicada, `.env` não criado). Endpoints e payloads conferidos na documentação oficial `.md` do Asaas em 2026-12-18.
+- **Fase 2 (2026-12-18)** — criados `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.dockerignore`, `app/__init__.py`, `app/core/__init__.py`, `app/core/config.py`, `app/core/database.py`, `app/main.py`. Aceite validado por execução real de `uvicorn` + Postgres 16 descartável (`/health` 200 connected e 503 disconnected, `/docs` 200). **Pendente** rodar `docker compose up`/`down` quando o Docker Desktop estiver ativo; `[x] **Fase 2**` no mapa só depois disso.
