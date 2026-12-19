@@ -19,7 +19,7 @@ Arquivos de controle (sempre ler os três antes de agir):
 ## Mapa das fases
 
 - [x] **Fase 1** — Governança (regras, spec, build plan, `.env.example`, `.gitignore`, `.clineignore`, `.gitattributes`)
-- [ ] **Fase 2** — Esqueleto Docker + FastAPI + PostgreSQL *(arquivos criados e `/health` validado fora do Docker; falta o aceite `docker compose up`/`down`)*
+- [x] **Fase 2** — Esqueleto Docker + FastAPI + PostgreSQL (aceite Docker validado em 2026-12-18)
 - [ ] **Fase 3** — Banco (4 tabelas), moldes de dinheiro (`Decimal` ↔ centavos) e repositório
 - [ ] **Fase 4** — Cliente Asaas Sandbox e rota `POST /charges`
 - [ ] **Fase 5** — Webhooks com trava de duplicidade + simulador local
@@ -87,10 +87,12 @@ Detalhes obrigatórios:
 
 Aceite:
 
-- [ ] `make up` (ou `docker compose up -d --build`) sobe os 2 serviços sem erro. *(pendente: Docker Desktop parado e WSL Integration desligada nesta máquina em 2026-12-18)*
-- [ ] `http://localhost:8000/docs` abre no navegador sem erro. *(HTTP 200 validado em servidor uvicorn temporário fora do Docker)*
-- [x] `GET /health` devolve `{"status":"ok","database":"connected"}`. *(validado contra Postgres 16 real em cluster temporário; 503 `{"status":"error","database":"disconnected"}` quando o banco cai; falta repetir via compose)*
-- [ ] `make down` (ou `docker compose down`) derruba tudo limpo. *(depende do item `make up`)*
+- [x] `make up` (ou `docker compose up -d --build`) sobe os 2 serviços sem erro. *(2026-12-18: `db` Up healthy em `0.0.0.0:5434->5432/tcp`, `api` Up em `0.0.0.0:8000->8000/tcp`)*
+- [x] `http://localhost:8000/docs` abre no navegador sem erro. *(HTTP 200 na stack Docker)*
+- [x] `GET /health` devolve `{"status":"ok","database":"connected"}`. *(HTTP 200 na stack Docker; 503 `{"status":"error","database":"disconnected"}` validado ao derrubar o banco)*
+- [x] `make down` (ou `docker compose down`) derruba tudo limpo. *(2026-12-18: containers `db`/`api` e a rede `asaas-payment-ledger_default` removidos; `docker compose ps` vazio; `up -d` seguinte volta healthy)*
+
+> Nota de ambiente (2026-12-18): o `docker` dentro do WSL não enxerga o socket (WSL Integration desligada); a partir do WSL os comandos foram rodados como `"/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" compose ...`. No PowerShell, `docker compose ...` funciona direto.
 
 Validação feita sem Docker (2026-12-18): `py_compile` OK; YAML/TOML parseiam; `make -n` imprime os comandos certos; `pip install .` num venv temporário instalou `asaas-payment-ledger==0.1.0` com fastapi 0.168.3 / sqlalchemy 2.1.10 / psycopg 3.3.10; `import app.core.config` falha sem as chaves; recusa `ASAAS_BASE_URL` de produção e `LOG_LEVEL` inválido; log de startup sem segredo (`***`).
 
@@ -208,4 +210,4 @@ Aceite:
 ## Histórico de validação
 
 - **Fase 1 (2026-12-18)** — arquivos de governança criados: `.clinerules/01-project-rules.md`, `docs/asaas-spec.md`, `docs/BUILD_PLAN.md`, `.env.example`, `.gitignore`, `.clineignore`. Validado com `git check-ignore -v .env` (regra do `.gitignore` aplicada, `.env` não criado). Endpoints e payloads conferidos na documentação oficial `.md` do Asaas em 2026-12-18.
-- **Fase 2 (2026-12-18)** — criados `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.dockerignore`, `app/__init__.py`, `app/core/__init__.py`, `app/core/config.py`, `app/core/database.py`, `app/main.py`. Aceite validado por execução real de `uvicorn` + Postgres 16 descartável (`/health` 200 connected e 503 disconnected, `/docs` 200). **Pendente** rodar `docker compose up`/`down` quando o Docker Desktop estiver ativo; `[x] **Fase 2**` no mapa só depois disso. Commits: Fase 1 `af27978`, Fase 2 `41770ea`. Repositório ainda sem `origin` (push para o GitHub não autorizado).
+- **Fase 2 (2026-12-18)** — criados `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.dockerignore`, `app/__init__.py`, `app/core/__init__.py`, `app/core/config.py`, `app/core/database.py`, `app/main.py`. Aceite validado por execução real de `uvicorn` + Postgres 16 descartável (`/health` 200 connected e 503 disconnected, `/docs` 200). **Fase 2 fechada** em 2026-12-18: `docker compose up -d --build` OK (`db` healthy, `api` Up), `GET /health` → `{"status":"ok","database":"connected"}` HTTP 200, `GET /docs` HTTP 200, `docker compose down` removeu containers e rede e `up -d` seguinte voltou healthy. Commits: Fase 1 `af27978`, Fase 2 `41770ea`. Repositório ainda sem `origin` (push para o GitHub não autorizado).
