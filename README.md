@@ -182,7 +182,7 @@ docker compose exec api python -m pytest    # PowerShell (e equivalente ao alvo 
 
 ## Governança do projeto
 
-`docs/asaas-spec.md` (contrato da API Asaas v3 utilizado), `docs/BUILD_PLAN.md` (fases, critérios de aceite e decisões registradas) e `.clinerules/` (regras invioláveis do agente) documentam a engenharia orientada a especificação adotada neste repositório: cada fase só é marcada como concluída após validação real e registrada no histórico do plano.
+O repositório segue o padrão aberto [`AGENTS.md`](AGENTS.md) (regras de arquitetura, segurança e validação lidas nativamente por agentes de código) e a engenharia orientada a especificação registrada em `docs/asaas-spec.md` (contrato da API Asaas v3 utilizado) e `docs/BUILD_PLAN.md` (fases, critérios de aceite e decisões): cada fase só é marcada como concluída após validação real e registrada no histórico do plano.
 
 ## Licença
 

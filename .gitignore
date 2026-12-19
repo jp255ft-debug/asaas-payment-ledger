@@ -19,6 +19,7 @@ build/
 venv/
 
 # --- Ferramentas ---
+.clineignore
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
