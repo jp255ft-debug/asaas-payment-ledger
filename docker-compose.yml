@@ -1,0 +1,37 @@
+# Stack local: Postgres 16 + API FastAPI.
+# Uso: docker compose up -d --build   (exige .env na mesma pasta; veja .env.example)
+# A senha e as credenciais vem do .env — nada de segredo escrito aqui.
+name: asaas-payment-ledger
+
+services:
+  db:
+    image: postgres:16-alpine
+    env_file: .env
+    ports:
+      # 5434 no host porque a 5433 ja e usada pelo PostgreSQL 16 local do WSL.
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      # Dentro da rede do compose o banco e "db:5432"; sobrescreve o DATABASE_URL do .env.
+      DATABASE_URL: ${DOCKER_DATABASE_URL}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
