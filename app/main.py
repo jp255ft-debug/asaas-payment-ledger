@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+import app.models  # noqa: F401  registra as 4 tabelas em Base.metadata (create_all)
 from app.core.config import settings
 from app.core.database import check_db, init_db
 

@@ -20,7 +20,7 @@ Arquivos de controle (sempre ler os três antes de agir):
 
 - [x] **Fase 1** — Governança (regras, spec, build plan, `.env.example`, `.gitignore`, `.clineignore`, `.gitattributes`)
 - [x] **Fase 2** — Esqueleto Docker + FastAPI + PostgreSQL (aceite Docker validado em 2026-12-18)
-- [ ] **Fase 3** — Banco (4 tabelas), moldes de dinheiro (`Decimal` ↔ centavos) e repositório
+- [x] **Fase 3** — Banco (4 tabelas), moldes de dinheiro (`Decimal` ↔ centavos) e repositório (aceite validado em 2026-12-18)
 - [ ] **Fase 4** — Cliente Asaas Sandbox e rota `POST /charges`
 - [ ] **Fase 5** — Webhooks com trava de duplicidade + simulador local
 - [ ] **Fase 6** — Ledger (partidas dobradas) + conciliação ativa
@@ -117,9 +117,9 @@ Tabelas (todas com `id` inteiro PK e timestamps):
 
 Aceite:
 
-- [ ] `make up` (rebuild) e `\dt` mostram as 4 tabelas: `charges`, `webhook_events`, `ledger_entries`, `reconciliation_logs`.
-- [ ] `docker compose exec api python -c "from app.schemas.payment_schemas import reais_para_centavos; print(reais_para_centavos('19.99'))"` imprime `1999`.
-- [ ] `reais_para_centavos(19.99)` (float) levanta `TypeError`.
+- [x] `make up` (rebuild) e `\dt` mostram as 4 tabelas: `charges`, `webhook_events`, `ledger_entries`, `reconciliation_logs`.
+- [x] `docker compose exec api python -c "from app.schemas.payment_schemas import reais_para_centavos; print(reais_para_centavos('19.99'))"` imprime `1999`.
+- [x] `reais_para_centavos(19.99)` (float) levanta `TypeError`.
 
 ## Fase 4 — Cliente Asaas Sandbox e rota `POST /charges`
 
@@ -211,3 +211,4 @@ Aceite:
 
 - **Fase 1 (2026-12-18)** — arquivos de governança criados: `.clinerules/01-project-rules.md`, `docs/asaas-spec.md`, `docs/BUILD_PLAN.md`, `.env.example`, `.gitignore`, `.clineignore`. Validado com `git check-ignore -v .env` (regra do `.gitignore` aplicada, `.env` não criado). Endpoints e payloads conferidos na documentação oficial `.md` do Asaas em 2026-12-18.
 - **Fase 2 (2026-12-18)** — criados `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.dockerignore`, `app/__init__.py`, `app/core/__init__.py`, `app/core/config.py`, `app/core/database.py`, `app/main.py`. Aceite validado por execução real de `uvicorn` + Postgres 16 descartável (`/health` 200 connected e 503 disconnected, `/docs` 200). **Fase 2 fechada** em 2026-12-18: `docker compose up -d --build` OK (`db` healthy, `api` Up), `GET /health` → `{"status":"ok","database":"connected"}` HTTP 200, `GET /docs` HTTP 200, `docker compose down` removeu containers e rede e `up -d` seguinte voltou healthy. Commits: Fase 1 `af27978`, Fase 2 `41770ea`. Repositório ainda sem `origin` (push para o GitHub não autorizado).
+- **Fase 3 (2026-12-18)** — criados `app/models/__init__.py`, `app/models/tables.py` (4 tabelas com UNIQUE/CHEKCs/FKs `RESTRICT` e listeners que bloqueiam update/delete de `ledger_entries`), `app/schemas/__init__.py`, `app/schemas/payment_schemas.py` (`reais_para_centavos`, `centavos_para_reais_str`, `ChargeCreate`, `ChargeResponse`), `app/repositories/__init__.py`, `app/repositories/payment_repo.py`; `app/main.py` só ganhou o import de `app.models`. Aceite validado por execução real: `docker compose up -d --build` OK, `\dt` com as 4 tabelas (`init_db` logou `['charges', 'ledger_entries', 'reconciliation_logs', 'webhook_events']`), `reais_para_centavos('19.99')` → `1999`, `reais_para_centavos(19.99)` → `TypeError`, extras `'19.995'→2000`, `'0.005'→1`, `centavos_para_reais_str(1999)→'19.99'`, `ChargeCreate(amount_cents=1999.0)` → `ValidationError`. Smoke do repositório em transação revertida: duplicata de `event_id` → `False`, ledger repetido → `0` inseridos, `sum_ledger_by_event` → `0`, CHECK de `direction`/`amount_cents` rejeitados, update/delete de `LedgerEntry` bloqueados, contagem final `(0, 0, 0)`. `GET /health` 200 connected.
