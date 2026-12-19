@@ -58,7 +58,7 @@ Notas específicas de Windows:
 - [x] `.gitignore`
 - [x] `.clineignore`
 - [x] `.gitattributes` (`* text=auto eol=lf` — o `Makefile` e os `.py` precisam de LF para rodar no container Linux; arquivos criados no Windows saem com CRLF)
-- [x] `git init -b main` + `git config --local user.name` / `user.email` do GitHub do dono do projeto *(configuração local pendente: aguarda nome/e-mail reais do dono do projeto)*
+- [x] `git init -b main` + `git config --local user.name` / `user.email` do GitHub do dono do projeto — aplicado localmente: `João Paulo Lima <jp255ft@gmail.com>` (o `~/.gitconfig` do WSL tem `Auditor/auditor@test.com` e não pode ser usado) — commit `af27978`
 
 Travas registradas nesta fase:
 
@@ -208,4 +208,4 @@ Aceite:
 ## Histórico de validação
 
 - **Fase 1 (2026-12-18)** — arquivos de governança criados: `.clinerules/01-project-rules.md`, `docs/asaas-spec.md`, `docs/BUILD_PLAN.md`, `.env.example`, `.gitignore`, `.clineignore`. Validado com `git check-ignore -v .env` (regra do `.gitignore` aplicada, `.env` não criado). Endpoints e payloads conferidos na documentação oficial `.md` do Asaas em 2026-12-18.
-- **Fase 2 (2026-12-18)** — criados `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.dockerignore`, `app/__init__.py`, `app/core/__init__.py`, `app/core/config.py`, `app/core/database.py`, `app/main.py`. Aceite validado por execução real de `uvicorn` + Postgres 16 descartável (`/health` 200 connected e 503 disconnected, `/docs` 200). **Pendente** rodar `docker compose up`/`down` quando o Docker Desktop estiver ativo; `[x] **Fase 2**` no mapa só depois disso.
+- **Fase 2 (2026-12-18)** — criados `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.dockerignore`, `app/__init__.py`, `app/core/__init__.py`, `app/core/config.py`, `app/core/database.py`, `app/main.py`. Aceite validado por execução real de `uvicorn` + Postgres 16 descartável (`/health` 200 connected e 503 disconnected, `/docs` 200). **Pendente** rodar `docker compose up`/`down` quando o Docker Desktop estiver ativo; `[x] **Fase 2**` no mapa só depois disso. Commits: Fase 1 `af27978`, Fase 2 `41770ea`. Repositório ainda sem `origin` (push para o GitHub não autorizado).
