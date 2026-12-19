@@ -23,6 +23,9 @@ dev = [
     "pytest>=8",
     "respx>=0.21",
     "ruff>=0.6",
+    # starlette>=1.11 usa `httpx2` no TestClient; sem ele o TestClient cai em `httpx`
+    # com StarletteDeprecationWarning (a suite de testes precisa rodar sem warnings).
+    "httpx2>=2.18",
 ]
 
 [tool.setuptools.packages.find]

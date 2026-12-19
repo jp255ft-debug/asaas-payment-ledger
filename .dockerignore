@@ -16,7 +16,6 @@ __pycache__
 .coverage
 htmlcov
 docs
-tests
 data
 logs
 *.md

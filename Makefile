@@ -29,9 +29,10 @@ psql:
 dev:
 >.venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
-# Suite de testes dentro do container da API (testes entram na Fase 7).
+# Suite de testes dentro do container da API (Fase 7: isolada em asaas_ledger_test,
+# sem rede real do Asaas). `-T` evita TTY pendurado; `-q` ja vem do pyproject.
 test:
->docker compose exec api python -m pytest -q
+>docker compose exec -T api python -m pytest
 
 # Simulador local de webhook — so funciona a partir da Fase 5,
 # quando scripts/simulate_webhook.py existir.

@@ -9,11 +9,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Copiamos o pacote antes do `pip install .` porque o setuptools precisa achar `app*`.
+# `tests` entra na imagem (Fase 7) para `make test` rodar a suite via `docker compose exec`.
 COPY pyproject.toml ./
 COPY app ./app
 COPY scripts ./scripts
+COPY tests ./tests
 
-RUN pip install --no-cache-dir .
+# `.[dev]` instala pytest + respx + ruff (extras declarados no pyproject.toml).
+RUN pip install --no-cache-dir ".[dev]"
 
 # Usuario sem privilegios.
 RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
