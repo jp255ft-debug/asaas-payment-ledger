@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  testes:
+    name: py_compile + pytest (Python 3.12, PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: asaas
+          POSTGRES_PASSWORD: asaas
+          POSTGRES_DB: asaas_ledger
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U asaas -d asaas_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Valores estritamente ficticios de CI; nenhum segredo real.
+      DATABASE_URL: postgresql+psycopg://asaas:asaas@localhost:5432/asaas_ledger
+      TEST_DATABASE_URL: postgresql+psycopg://asaas:asaas@localhost:5432/asaas_ledger_test
+      ASAAS_API_KEY: ci_dummy_sandbox_key
+      ASAAS_BASE_URL: https://api-sandbox.asaas.com/v3
+      ASAAS_WEBHOOK_TOKEN: ci_dummy_webhook_token
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@v4
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependencias (com extras de teste)
+        run: pip install --no-cache-dir ".[dev]"
+      - name: Verificar sintaxe (py_compile)
+        run: find app tests -name '*.py' -print0 | xargs -0 python -m py_compile
+      - name: Testes (pytest com banco asaas_ledger_test isolado)
+        run: python -m pytest

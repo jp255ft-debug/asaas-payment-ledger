@@ -1,5 +1,7 @@
 # asaas-payment-ledger
 
+[![CI](https://github.com/jp255ft-debug/asaas-payment-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/jp255ft-debug/asaas-payment-ledger/actions/workflows/ci.yml) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
 Ledger de pagamentos Pix sobre o **Asaas Sandbox (API v3)**: recebe webhooks *at-least-once*, grava cada evento bruto de forma idempotente, lança **partidas dobradas em centavos inteiros** e reconcilia ativamente o que o webhook deixou passar.
 
 > Python 3.12 100% **síncrono** (FastAPI `def`, SQLAlchemy 2.x, `psycopg` v3, `httpx` síncrono). Nenhum `async def` em rota/serviço/repositório, nenhum `float` em dinheiro, nenhum segredo em código ou log.
@@ -26,15 +28,14 @@ O ledger resolve os quatro pontos: `UNIQUE(event_id)` + `ON CONFLICT DO NOTHING`
 
 ```mermaid
 flowchart LR
-    C[Cliente / Docs / curl] -->|POST /charges| H[FastAPI - rotas def]
+    C[Cliente / Docs / curl] -->|GET /ledger, POST /charges, POST /reconcile| H[FastAPI - rotas def]
     A[Asaas Sandbox] -->|POST /webhooks/asaas| H
     H --> S[services]
     S --> R[ledger_rules - puro, centavos]
-    S --> K[asaas_client - httpx sincrono]
-    K --> A
+    S -->|POST /v3/customers, /v3/payments, pixQrCode| K[asaas_client - httpx sincrono]
+    K -->|GET /v3/payments| A
     S --> P[payment_repo - unico com Session]
     P --> D[(PostgreSQL: charges, webhook_events, ledger_entries, reconciliation_logs)]
-    S -->|POST /reconcile| K
 ```
 
 ### Tabelas
@@ -158,6 +159,7 @@ docker compose exec api python -m pytest    # PowerShell (e equivalente ao alvo 
 | `make` não existe no PowerShell | Windows sem GNU make | use os comandos diretos (`docker compose ...`) |
 | `docker` falha dentro do WSL | WSL Integration desligada | Docker Desktop → Settings → Resources → WSL Integration, ou rode no PowerShell |
 | `401` em `POST /webhooks/asaas` | `asaas-access-token` ausente/diferente do `.env` | copie o valor de `ASAAS_WEBHOOK_TOKEN` (sem prefixo `Bearer`) |
+| Chave do Asaas (`$aact_...`) chega vazia no container | Docker Compose interpola `$...` sem aspas no `.env` | envolva o valor em aspas simples: `ASAAS_API_KEY='$aact_...'` |
 | `422` em `POST /charges` | `amount_cents` não é inteiro estrito | envie `1999` (não `1999.5`, não `"1999"`) |
 | `503` em `/health` | Postgres desligado ou porta errada | `docker compose ps`; o host publica o banco na porta `5434` |
 | `pytest` reclama de módulo `respx` | imagem antiga (sem `.[dev]`) | `docker compose up -d --build api` |
@@ -178,7 +180,11 @@ docker compose exec api python -m pytest    # PowerShell (e equivalente ao alvo 
 - Agendador externo chamando o mesmo `reconcile_service.run()` periodicamente.
 - Exportação dos lançamentos para BI (CSV/Parquet).
 
+## Governança do projeto
+
+`docs/asaas-spec.md` (contrato da API Asaas v3 utilizado), `docs/BUILD_PLAN.md` (fases, critérios de aceite e decisões registradas) e `.clinerules/` (regras invioláveis do agente) documentam a engenharia orientada a especificação adotada neste repositório: cada fase só é marcada como concluída após validação real e registrada no histórico do plano.
+
 ## Licença
 
-Projeto de portfólio, sem licença definida. Uso permitido para estudo e demonstração.
+MIT — veja [LICENSE](LICENSE).
 

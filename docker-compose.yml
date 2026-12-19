@@ -1,4 +1,5 @@
 # Stack local: Postgres 16 + API FastAPI.
+# Servicos: db = PostgreSQL 16 (host 5434 -> container 5432) e api = FastAPI em http://localhost:8000.
 # Uso: docker compose up -d --build   (exige .env na mesma pasta; veja .env.example)
 # A senha e as credenciais vem do .env — nada de segredo escrito aqui.
 name: asaas-payment-ledger

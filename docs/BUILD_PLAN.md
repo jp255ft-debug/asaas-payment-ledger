@@ -58,7 +58,7 @@ Notas específicas de Windows:
 - [x] `.gitignore`
 - [x] `.clineignore`
 - [x] `.gitattributes` (`* text=auto eol=lf` — o `Makefile` e os `.py` precisam de LF para rodar no container Linux; arquivos criados no Windows saem com CRLF)
-- [x] `git init -b main` + `git config --local user.name` / `user.email` do GitHub do dono do projeto — aplicado localmente: `João Paulo Lima <jp255ft@gmail.com>` (o `~/.gitconfig` do WSL tem `Auditor/auditor@test.com` e não pode ser usado) — commit `af27978`
+- [x] `git init -b main` + `git config --local user.name` / `user.email` do GitHub do dono do projeto — aplicado localmente: autor local configurado via `git config --local` (sem e-mail literal neste repositório; o `~/.gitconfig` do WSL tinha identidade de auditor e não podia ser usado) — commit `af27978`
 
 Travas registradas nesta fase:
 
