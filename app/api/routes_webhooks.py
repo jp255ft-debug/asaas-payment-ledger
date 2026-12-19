@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from app.core.config import settings
 from app.core.database import SessionDep
-from app.services import webhook_service
+from app.services import payment_service, webhook_service
 
 logger = logging.getLogger(__name__)
 
@@ -174,4 +174,8 @@ def receive_asaas_webhook(
         payment_id=evento.payment.id if evento.payment else None,
         raw_payload=webhook_service.payload_para_jsonb(dados),
     )
+    if resultado.inserted:
+        # Ledger local (banco apenas, sem chamada externa); falha aqui deixa o evento
+        # pendente para a conciliacao e nunca muda a resposta 200 do webhook.
+        payment_service.processar_evento_recebido(db, event_id=evento.id)
     return WebhookAck(received=True, duplicate=not resultado.inserted)

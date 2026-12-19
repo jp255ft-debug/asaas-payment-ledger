@@ -43,8 +43,22 @@ SessionDep = Annotated[Session, Depends(get_db)]
 
 
 def init_db() -> None:
-    """Cria as tabelas que ainda nao existem (V1 sem Alembic, por regra)."""
+    """Cria as tabelas que ainda nao existem (V1 sem Alembic, por regra).
+
+    Tambem garante, de forma idempotente, o indice unico parcial do ledger
+    (`uq_ledger_charge_entry_account`) em bancos cuja tabela ja existia antes da Fase 6.
+    """
+    from app.models.tables import LEDGER_SINGLE_CYCLE_WHERE
+
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_ledger_charge_entry_account "
+                "ON ledger_entries (charge_id, entry_type, account) "
+                f"WHERE {LEDGER_SINGLE_CYCLE_WHERE}"
+            )
+        )
     logger.info("init_db concluido; tabelas conhecidas: %s", sorted(Base.metadata.tables))
 
 

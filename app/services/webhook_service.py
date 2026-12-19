@@ -7,7 +7,7 @@ Orquestra a persistencia idempotente do evento bruto:
 - faz `commit()` aqui (o repositorio nao commita); em falha, `rollback()` e propaga
   a excecao, pois o Asaas reenvia (entrega at-least-once);
 - nao faz chamada externa: a rota responde `200 OK` rapido e o processamento
-  contabil fica para a Fase 6.
+  contabil (Fase 6) e acionado pelo chamador via `payment_service`.
 """
 
 import logging

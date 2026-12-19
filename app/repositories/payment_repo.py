@@ -53,6 +53,27 @@ def get_charge_by_asaas_id(db: Session, asaas_payment_id: str) -> Charge | None:
     return db.execute(stmt).scalar_one_or_none()
 
 
+def ensure_charge(db: Session, dados: dict[str, Any]) -> Charge:
+    """Devolve a cobranca do `asaas_payment_id`; cria com `dados` se ainda faltar.
+
+    `ON CONFLICT (asaas_payment_id) DO NOTHING` permite que webhook e conciliacao
+    criem a mesma cobranca em paralelo sem erro de unique.
+    """
+    existente = get_charge_by_asaas_id(db, str(dados["asaas_payment_id"]))
+    if existente is not None:
+        return existente
+    stmt = (
+        pg_insert(Charge)
+        .values(dados)
+        .on_conflict_do_nothing(index_elements=["asaas_payment_id"])
+    )
+    db.execute(stmt)
+    cobranca = get_charge_by_asaas_id(db, str(dados["asaas_payment_id"]))
+    if cobranca is None:
+        raise RuntimeError("cobranca nao encontrada apos upsert")
+    return cobranca
+
+
 def get_charge(db: Session, charge_id: int) -> Charge | None:
     """Busca cobranca pelo id interno."""
     return db.get(Charge, charge_id)
@@ -108,14 +129,22 @@ def get_webhook_event_by_event_id(db: Session, event_id: str) -> WebhookEvent | 
     return db.execute(stmt).scalar_one_or_none()
 
 
-def list_pending_webhook_events(db: Session, limit: int = 100) -> list[WebhookEvent]:
-    """Lista eventos ainda nao processados (`processed_at IS NULL`), do mais antigo."""
+def list_pending_webhook_events(
+    db: Session, limit: int = 100, *, for_update: bool = False
+) -> list[WebhookEvent]:
+    """Lista eventos ainda nao processados (`processed_at IS NULL`), do mais antigo.
+
+    Com `for_update=True` usa `FOR UPDATE SKIP LOCKED`: dois workers de conciliacao
+    nao disputam o mesmo lote (o lock vale ate o commit/rollback do chamador).
+    """
     stmt = (
         select(WebhookEvent)
         .where(WebhookEvent.processed_at.is_(None))
         .order_by(WebhookEvent.received_at, WebhookEvent.id)
         .limit(limit)
     )
+    if for_update:
+        stmt = stmt.with_for_update(skip_locked=True)
     return list(db.execute(stmt).scalars().all())
 
 
@@ -130,16 +159,26 @@ def mark_webhook_event_processed(
 
 
 def insert_ledger_entries(db: Session, entries: Sequence[dict[str, Any]]) -> int:
-    """Insere lancamentos em lote ignorando duplicata; devolve quantas linhas entraram."""
+    """Insere lancamentos em lote ignorando duplicata; devolve quantas linhas entraram.
+
+    Sem alvo no `ON CONFLICT`: cobre os dois unicos (`uq_ledger_entries_event_type_account`
+    e o parcial `uq_ledger_charge_entry_account`), linha a linha, sem estourar 500.
+    """
     if not entries:
         return 0
     stmt = (
         pg_insert(LedgerEntry)
         .values(list(entries))
-        .on_conflict_do_nothing(index_elements=["webhook_event_id", "entry_type", "account"])
+        .on_conflict_do_nothing()
         .returning(LedgerEntry.id)
     )
     return len(db.execute(stmt).scalars().all())
+
+
+def list_ledger_entry_types_by_charge(db: Session, charge_id: int) -> set[str]:
+    """Tipos de `entry_type` ja registrados para a cobranca (ex.: `recognition`)."""
+    stmt = select(LedgerEntry.entry_type).where(LedgerEntry.charge_id == charge_id).distinct()
+    return set(db.execute(stmt).scalars().all())
 
 
 def list_ledger_entries(db: Session, limit: int = 200) -> list[LedgerEntry]:

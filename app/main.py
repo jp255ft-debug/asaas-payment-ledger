@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 import app.models  # noqa: F401  registra as 4 tabelas em Base.metadata (create_all)
+from app.api.routes_charges import ledger_router
 from app.api.routes_charges import router as charges_router
 from app.api.routes_webhooks import router as webhooks_router
 from app.core.config import settings
@@ -34,6 +35,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="asaas-payment-ledger", version="0.1.0", lifespan=lifespan)
 app.include_router(charges_router)
+app.include_router(ledger_router)
 app.include_router(webhooks_router)
 
 

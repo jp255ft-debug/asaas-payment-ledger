@@ -1,13 +1,21 @@
-"""Rotas HTTP de cobrancas (Fase 4): HTTP puro, sem SQL e sem regra de negocio."""
+"""Rotas HTTP de cobrancas (Fase 4) e do ledger/conciliacao (Fase 6).
+
+HTTP puro: valida entrada, chama servico e devolve resposta, sem SQL e sem regra de negocio.
+"""
+
+from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict
 
 from app.core.database import SessionDep
 from app.schemas.payment_schemas import ChargeCreate, ChargeCreatedResponse, ChargeResponse
-from app.services import charge_service
+from app.services import charge_service, payment_service, reconcile_service
 from app.services.asaas_client import AsaasError
 
 router = APIRouter(prefix="/charges", tags=["charges"])
+ledger_router = APIRouter(tags=["ledger"])
 
 
 def _http_do_asaas(exc: AsaasError) -> HTTPException:
@@ -46,3 +54,94 @@ def list_charges(
     """Lista as cobrancas salvas localmente (mais recentes primeiro)."""
     cobrancas = charge_service.listar_cobrancas(db, limit=limit, offset=offset)
     return [ChargeResponse.model_validate(cobranca) for cobranca in cobrancas]
+
+
+class LedgerEntryResponse(BaseModel):
+    """Saida de um lancamento em `GET /ledger` (valores em centavos)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    webhook_event_id: int
+    charge_id: int | None
+    entry_type: str
+    account: str
+    direction: str
+    amount_cents: int
+    created_at: datetime
+
+
+class AccountBalanceResponse(BaseModel):
+    """Debitos, creditos e saldo de uma conta contabil (centavos)."""
+
+    account: str
+    debit_cents: int
+    credit_cents: int
+    balance_cents: int
+
+
+class LedgerSummaryResponse(BaseModel):
+    """Resumo global do ledger: `balance_cents` DEVE ser 0 (partidas dobradas)."""
+
+    total_debit_cents: int
+    total_credit_cents: int
+    balance_cents: int
+    by_account: list[AccountBalanceResponse]
+
+
+class LedgerResponse(BaseModel):
+    """Saida de `GET /ledger`: lancamentos (ate `limit`) + resumo global."""
+
+    entries: list[LedgerEntryResponse]
+    summary: LedgerSummaryResponse
+
+
+class ReconcileResponse(BaseModel):
+    """Saida de `POST /reconcile`: contadores, divergencias e id do log gravado."""
+
+    checked_count: int
+    recovered_count: int
+    pending_processed: int
+    pending_errors: int
+    divergences: list[dict[str, Any]]
+    log_id: int | None
+
+
+@ledger_router.get("/ledger", response_model=LedgerResponse)
+def get_ledger(db: SessionDep, limit: int = Query(default=200, ge=1, le=1000)) -> LedgerResponse:
+    """Devolve os lancamentos contabeis e o resumo (deve fechar em 0)."""
+    visao = payment_service.consultar_ledger(db, limit=limit)
+    return LedgerResponse(
+        entries=[LedgerEntryResponse.model_validate(item) for item in visao.entries],
+        summary=LedgerSummaryResponse(
+            total_debit_cents=visao.total_debit_cents,
+            total_credit_cents=visao.total_credit_cents,
+            balance_cents=visao.balance_cents,
+            by_account=[
+                AccountBalanceResponse(
+                    account=conta,
+                    debit_cents=debito,
+                    credit_cents=credito,
+                    balance_cents=debito - credito,
+                )
+                for conta, debito, credito in visao.by_account
+            ],
+        ),
+    )
+
+
+@ledger_router.post("/reconcile", response_model=ReconcileResponse)
+def post_reconcile(db: SessionDep) -> ReconcileResponse:
+    """Executa a conciliacao ativa (pendentes + pagamentos do Asaas) e devolve o resumo."""
+    try:
+        resultado = reconcile_service.run(db)
+    except AsaasError as exc:
+        raise _http_do_asaas(exc) from exc
+    return ReconcileResponse(
+        checked_count=resultado.checked_count,
+        recovered_count=resultado.recovered_count,
+        pending_processed=resultado.pending_processed,
+        pending_errors=resultado.pending_errors,
+        divergences=resultado.divergences,
+        log_id=resultado.log_id,
+    )

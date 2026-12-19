@@ -22,11 +22,27 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+
+# `entry_type` de ciclo unico: no maximo 1 reconhecimento, 1 liquidacao e 1 estorno
+# por cobranca, venham de webhook real ou de evento sintetico `reconcile_...`.
+ENTRY_TYPE_RECOGNITION = "recognition"
+ENTRY_TYPE_SETTLEMENT = "settlement"
+ENTRY_TYPE_REFUND = "refund"
+SINGLE_CYCLE_ENTRY_TYPES: tuple[str, ...] = (
+    ENTRY_TYPE_RECOGNITION,
+    ENTRY_TYPE_SETTLEMENT,
+    ENTRY_TYPE_REFUND,
+)
+# Clausula WHERE do indice parcial, compartilhada com `init_db` (DDL idempotente).
+LEDGER_SINGLE_CYCLE_WHERE = "entry_type IN (" + ", ".join(
+    f"'{entry_type}'" for entry_type in SINGLE_CYCLE_ENTRY_TYPES
+) + ")"
 
 
 class Charge(Base):
@@ -109,6 +125,14 @@ class LedgerEntry(Base):
         CheckConstraint("direction IN ('debit', 'credit')", name="ck_ledger_entries_direction_valid"),
         CheckConstraint("amount_cents > 0", name="ck_ledger_entries_amount_cents_positive"),
         Index("ix_ledger_entries_charge_id", "charge_id"),
+        Index(
+            "uq_ledger_charge_entry_account",
+            "charge_id",
+            "entry_type",
+            "account",
+            unique=True,
+            postgresql_where=text(LEDGER_SINGLE_CYCLE_WHERE),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
