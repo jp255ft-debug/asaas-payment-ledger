@@ -146,11 +146,11 @@ make test                                   # WSL / Git Bash
 docker compose exec api python -m pytest    # PowerShell (e equivalente ao alvo make test)
 ```
 
-- **36 testes** (`pytest` + `respx`), 0 skipped, 0 warnings.
+- **61 testes** (`pytest` + `respx`), 0 skipped, 0 warnings.
 - **Isolamento total**: banco `asaas_ledger_test` criado automaticamente na mesma instância Postgres (via `CREATE DATABASE` em conexão `AUTOCOMMIT`); o banco de desenvolvimento nunca é tocado; `TRUNCATE ... RESTART IDENTITY CASCADE` antes de cada teste.
 - **Zero rede real**: `respx.mock(assert_all_mocked=True)` intercepta todo `httpx`; só o `TestClient` (host `testserver`) tem `pass_through`.
 - **Zero `float`**: `tests/factories.py::json_com_decimais` serializa `Decimal` como número literal no JSON de entrada.
-- Arquivos: `tests/conftest.py` (fixtures), `tests/factories.py` (payloads e helpers), `test_money_and_contract.py`, `test_idempotency.py`, `test_ledger_balance.py`, `test_refunds.py`, `test_reconciliation.py`.
+- Arquivos: `tests/conftest.py` (fixtures), `tests/factories.py` (payloads e helpers), `test_money_and_contract.py`, `test_idempotency.py`, `test_ledger_balance.py`, `test_refunds.py`, `test_reconciliation.py`, `test_pix_brcode.py` (BR Code: TLV, CRC16, txid).
 
 ## Troubleshooting
 
@@ -168,6 +168,8 @@ docker compose exec api python -m pytest    # PowerShell (e equivalente ao alvo 
 ## Limitações e LGPD
 
 - **Estorno parcial** não é detectável com os campos de `payment` previstos na spec: `PAYMENT_REFUNDED` é tratado como estorno total.
+- **BR Code do QR**: o QR é gerado pelo Asaas; o projeto lê o `payload` (Pix Copia e Cola) e valida TLV/CRC16/txid conforme o Manual de Padrões para Iniciação do Pix v2.11.0 (BCB), mas **não persiste** o `txid` (`charges` não tem coluna) nem resolve a URL do QR dinâmico (o payload JSON do arranjo Pix não é endpoint do Asaas). BR Code inválido não derruba a cobrança: gera warning e `txid: null`.
+- **Escopo do arranjo Pix**: Pix Automático, cobrança com vencimento (`cobv`), devolução parcial, Pix Saque/Troco e split tributário não têm endpoint em `docs/asaas-spec.md` e estão fora da V1.
 - Rotas internas (`/charges`, `/ledger`, `/reconcile`) não têm autenticação: são operacionais, para rede local/privada. O webhook é protegido por token comparado em tempo constante.
 - **LGPD**: o projeto não coleta e-mail nem telefone; o documento (`cpf_cnpj`) é enviado ao Asaas como `cpfCnpj`/`externalReference` (exigência do Sandbox) e **não é gravado** em nenhuma tabela local — `charges` guarda apenas ids do Asaas, valores em centavos e metadados da cobrança. Logs nunca imprimem segredos nem payloads de documentos.
 - V1 sem Alembic (por regra): o schema nasce de `Base.metadata.create_all` + `CREATE UNIQUE INDEX IF NOT EXISTS` no startup.
@@ -176,6 +178,7 @@ docker compose exec api python -m pytest    # PowerShell (e equivalente ao alvo 
 ## Roadmap curto
 
 - Estorno parcial consultando `GET /v3/payments/{id}` (checar campos na spec antes de implementar).
+- Persistir o `txid` do BR Code em `charges` (coluna idempotente no `init_db()`, sem Alembic) e expor `GET /charges/{id}/pix-qr-code` (Fase 8 em `docs/BUILD_PLAN.md`).
 - Autenticação de serviço a serviço nas rotas internas.
 - Agendador externo chamando o mesmo `reconcile_service.run()` periodicamente.
 - Exportação dos lançamentos para BI (CSV/Parquet).

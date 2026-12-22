@@ -14,6 +14,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _CPF_CNPJ_RE = re.compile(r"^[\d.\-/\s]+$")
+_DATA_HORA_ASAAS_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 
 
 def reais_para_centavos(valor: Decimal | str | int) -> int:
@@ -100,11 +101,28 @@ class ChargeResponse(BaseModel):
 
 
 class PixQrCodeResponse(BaseModel):
-    """QR Code Pix devolvido pelo Asaas (nao persistido no banco)."""
+    """QR Code Pix devolvido pelo Asaas (nao persistido no banco).
+
+    `payload` e o BR Code (Pix Copia e Cola); `txid` e extraido do BR Code por
+    `app/services/pix_brcode.py` e so vem preenchido quando o CRC16 confere.
+    """
 
     payload: str | None = None
     encoded_image: str | None = None
     expiration_date: str | None = None
+    txid: str | None = None
+
+    @field_validator("expiration_date", mode="before")
+    @classmethod
+    def _normalizar_expiracao(cls, valor: object) -> str | None:
+        """Mantem so `YYYY-MM-DD HH:MM:SS` valido; qualquer outro formato vira None."""
+        if not isinstance(valor, str) or not _DATA_HORA_ASAAS_RE.fullmatch(valor):
+            return None
+        try:
+            datetime.strptime(valor, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return None
+        return valor
 
 
 class ChargeCreatedResponse(ChargeResponse):

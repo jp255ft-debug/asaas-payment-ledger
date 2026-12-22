@@ -73,6 +73,20 @@ Uso previsto na conciliação: `GET /v3/payments?status=RECEIVED&limit=100` (e `
 Retorna `PaymentPixQrCodeResponseDTO`: `encodedImage` (imagem PNG em Base64), `payload` (Pix Copia e Cola), `expirationDate` (`YYYY-MM-DD HH:MM:SS`), `description`. O QR é dinâmico, de uso único e expira; sem chave Pix na conta, expira às 23:59 do mesmo dia.
 Compatível com `PIX`, `BOLETO` e `UNDEFINED` quando Pix estiver habilitado.
 
+**BR Code (`payload`) — Manual de Padrões para Iniciação do Pix v2.11.0 (BCB), seções 2.5 a 2.7, 3.1 e 5.3 (txid):** o `payload` é a string EMV-QRCPS MPM do QR Code (o mesmo conteúdo de um "Pix Copia e Cola"), com campos TLV `id(2)+tamanho(2)+valor`. O projeto **lê** essa string em `app/services/pix_brcode.py` (sem rejeitar a cobrança):
+
+| Campo | Regra validada |
+|---|---|
+| `00` | Payload Format Indicator = `01` |
+| `26`–`51` | template Merchant Account Information com subcampo `00` = GUI `br.gov.bcb.pix` (case-insensitive) |
+| `26-01` / `26-25` | chave Pix (QR estático) **ou** URL do QR dinâmico, sem protocolo (`http://`/`https://`) e com até 77 caracteres (seção 2.5.2) |
+| `53` / `58` | moeda `986` (BRL) e país `BR` |
+| `54` | valor em reais no formato decimal (`19.99`), opcional; exposto como **texto** (não é dinheiro do ledger) |
+| `62-05` | `txid`: `***` = não informado; senão `[A-Za-z0-9]`, até 25 no QR estático e 26–35 na cobrança via API Pix |
+| `63` | CRC16-CCITT (polinômio `0x1021`, inicial `0xFFFF`) no fim do payload; divergência invalida o BR Code |
+
+Em QR dinâmico, o manual manda ignorar o valor (`54`) e o `62-05` do BR Code em favor do payload JSON da URL; o projeto **não** resolve essa URL (não é endpoint do Asaas) — o `txid` exposto é o do próprio BR Code, e só quando o CRC confere. `expirationDate` fora de `YYYY-MM-DD HH:MM:SS` vira `null` na resposta (`PixQrCodeResponse`).
+
 ## 3. Webhooks
 
 ### 3.1 Estrutura do payload

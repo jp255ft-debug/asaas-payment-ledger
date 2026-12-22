@@ -27,29 +27,31 @@ Ledger de pagamentos Pix sobre o **Asaas Sandbox (API v3)**: webhooks *at-least-
 - **Idempotência**: `webhook_events.event_id` é `UNIQUE` (duplicata → ignora e responde `200`); `uq_ledger_charge_entry_account` impede lançamento duplicado por cobrança/tipo/conta.
 - **Webhook**: header `asaas-access-token` comparado com `hmac.compare_digest` (ausente/errado → `401`); persiste o JSON bruto e responde `200` sem chamada externa.
 - **Asaas Sandbox**: base `https://api-sandbox.asaas.com/v3`; `access_token` sem prefixo `Bearer`; `GET` nunca envia body; `PAYMENT_CONFIRMED` ≠ `PAYMENT_RECEIVED`; nenhum campo, rota ou evento fora de `docs/asaas-spec.md`.
+- **BR Code (QR Pix)**: o `payload` do Asaas é o Pix Copia e Cola (EMV-QRCPS); validar com `app/services/pix_brcode.py` (TLV, GUI `br.gov.bcb.pix`, CRC16-CCITT, txid) e **nunca** derrubar a cobrança por BR Code inválido (só warning e `txid: null`). O manual do BCB não cria endpoints novos: o teto continua sendo `docs/asaas-spec.md`.
 
 ## 3. Comandos de execução e testes
 
 ```bash
 docker compose up -d --build                 # Postgres 16 + API (exige .env local; veja .env.example)
-docker compose exec api python -m pytest     # suíte completa (36 testes)
+docker compose exec api python -m pytest     # suíte completa (61 testes)
 make test                                    # alias WSL/Git Bash do comando acima
 python -m py_compile app/**/*.py             # checagem rápida de sintaxe
 ```
 
 - Testes isolados: banco `asaas_ledger_test` (criado automaticamente), `TRUNCATE ... RESTART IDENTITY CASCADE` por teste, HTTP do Asaas sempre mockado com `respx`.
-- Antes de qualquer commit: rodar a suíte e confirmar **36 passed**, 0 warnings.
+- Antes de qualquer commit: rodar a suíte e confirmar **61 passed**, 0 warnings.
 
 ## 4. Documentação de referência
 
 - `docs/asaas-spec.md` — contrato oficial da API v3 do Asaas usado aqui (todo endpoint, campo ou evento precisa existir lá).
 - `docs/BUILD_PLAN.md` — fases, critérios de aceite e histórico de validação.
 - `README.md` — arquitetura, plano de contas, demo, troubleshooting e LGPD.
+- Manual de Padrões para Iniciação do Pix v2.11.0 (BCB) — base normativa do BR Code (`payload` do QR); não é redistribuído no repositório.
 
 ## 5. Limites e segurança (Sempre / Nunca)
 
 **Sempre**
-- Rodar a suíte de 36 testes (e `py_compile`) e registrar a saída real antes de qualquer commit.
+- Rodar a suíte de 61 testes (e `py_compile`) e registrar a saída real antes de qualquer commit.
 - Manter `app/core/config.py` falhando na importação se faltar variável obrigatória.
 
 **Nunca**

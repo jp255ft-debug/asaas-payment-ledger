@@ -19,6 +19,7 @@ from app.schemas.payment_schemas import (
     reais_para_centavos,
 )
 from app.services.asaas_client import AsaasClient, AsaasError
+from app.services.pix_brcode import interpretar_brcode
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +52,19 @@ def _buscar_qr_code(client: AsaasClient, payment_id: str) -> PixQrCodeResponse |
             "QR Code Pix indisponivel para %s: HTTP %s", payment_id, exc.status_code
         )
         return None
+    payload = dados.get("payload")
+    brcode = interpretar_brcode(payload)
+    if not brcode.valido:
+        logger.warning(
+            "BR Code do QR Code invalido para %s: %s",
+            payment_id,
+            "; ".join(brcode.erros),
+        )
     return PixQrCodeResponse(
-        payload=dados.get("payload"),
+        payload=payload,
         encoded_image=dados.get("encodedImage"),
         expiration_date=dados.get("expirationDate"),
+        txid=brcode.txid,
     )
 
 

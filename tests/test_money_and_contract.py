@@ -6,8 +6,18 @@ import httpx
 import pytest
 
 from app.core.config import settings
-from app.schemas.payment_schemas import centavos_para_reais_str, reais_para_centavos
-from factories import BASE_ASAAS, contar, json_com_decimais
+from app.schemas.payment_schemas import (
+    PixQrCodeResponse,
+    centavos_para_reais_str,
+    reais_para_centavos,
+)
+from factories import (
+    BASE_ASAAS,
+    BRCODE_DINAMICO_MANUAL,
+    contar,
+    json_com_decimais,
+    montar_brcode,
+)
 
 CABECALHO_JSON = {"Content-Type": "application/json"}
 
@@ -56,8 +66,8 @@ def test_float_e_proibido_em_dinheiro() -> None:
     assert centavos_para_reais_str(1999) == "19.99"
 
 
-def test_post_charges_cria_pix_com_respx(client, http_falso, db_session) -> None:
-    """Happy path de `POST /charges` com o Sandbox 100% mockado via respx."""
+def _mock_asaas_pix(http_falso, payload: str):
+    """Mocka `customers` + `payments` + `pixQrCode`; devolve as rotas cliente/pagamento."""
     rota_cliente = http_falso.post(f"{BASE_ASAAS}/customers").mock(
         return_value=httpx.Response(200, json={"id": "cus_demo0001", "name": "Cliente Demo"})
     )
@@ -84,12 +94,18 @@ def test_post_charges_cria_pix_com_respx(client, http_falso, db_session) -> None
         return_value=httpx.Response(
             200,
             json={
-                "payload": "00020126demo",
+                "payload": payload,
                 "encodedImage": "",
                 "expirationDate": "2026-12-31 23:59:59",
             },
         )
     )
+    return rota_cliente, rota_pagamento
+
+
+def test_post_charges_cria_pix_com_respx(client, http_falso, db_session) -> None:
+    """Happy path de `POST /charges`: BR Code valido do manual; txid `***` vira None."""
+    rota_cliente, rota_pagamento = _mock_asaas_pix(http_falso, BRCODE_DINAMICO_MANUAL)
 
     resposta = client.post("/charges", content=_corpo_carga("1999"), headers=CABECALHO_JSON)
 
@@ -98,7 +114,9 @@ def test_post_charges_cria_pix_com_respx(client, http_falso, db_session) -> None
     assert dados["asaas_payment_id"] == "pay_demo0001"
     assert dados["amount_cents"] == 1999
     assert dados["status"] == "PENDING"
-    assert dados["pix_qr_code"]["payload"] == "00020126demo"
+    assert dados["pix_qr_code"]["payload"] == BRCODE_DINAMICO_MANUAL
+    assert dados["pix_qr_code"]["txid"] is None
+    assert dados["pix_qr_code"]["expiration_date"] == "2026-12-31 23:59:59"
     assert contar(db_session, "charges") == 1
 
     requisicao = rota_pagamento.calls[0].request
@@ -107,3 +125,42 @@ def test_post_charges_cria_pix_com_respx(client, http_falso, db_session) -> None
     assert requisicao.headers["user-agent"] == "asaas-payment-ledger-v1"
     assert b'"value": 19.99' in requisicao.content
     assert rota_cliente.calls[0].request.headers["access_token"] == settings.ASAAS_API_KEY
+
+
+def test_post_charges_devolve_txid_do_brcode_valido(
+    client, http_falso, db_session
+) -> None:
+    """BR Code valido com txid em 62-05: o txid extraido aparece em `pix_qr_code.txid`."""
+    payload = montar_brcode(txid="PEDIDO20261220001")
+    _mock_asaas_pix(http_falso, payload)
+
+    resposta = client.post("/charges", content=_corpo_carga("1999"), headers=CABECALHO_JSON)
+
+    assert resposta.status_code == 201
+    assert resposta.json()["pix_qr_code"]["txid"] == "PEDIDO20261220001"
+    assert contar(db_session, "charges") == 1
+
+
+def test_post_charges_tolera_brcode_invalido(client, http_falso, db_session) -> None:
+    """BR Code invalido nao derruba a cobranca: 201, payload repassado e txid None."""
+    _mock_asaas_pix(http_falso, "00020126demo")
+
+    resposta = client.post("/charges", content=_corpo_carga("1999"), headers=CABECALHO_JSON)
+
+    assert resposta.status_code == 201
+    qr = resposta.json()["pix_qr_code"]
+    assert qr["payload"] == "00020126demo"
+    assert qr["txid"] is None
+    assert contar(db_session, "charges") == 1
+
+
+def test_pix_qr_code_normaliza_expiracao_e_aceita_txid() -> None:
+    """Schema: expiracao fora de `YYYY-MM-DD HH:MM:SS` vira None; `txid` e repassado."""
+    valido = PixQrCodeResponse(
+        payload="x", expiration_date="2026-12-31 23:59:59", txid="PEDIDO20261220001"
+    )
+    assert valido.expiration_date == "2026-12-31 23:59:59"
+    assert valido.txid == "PEDIDO20261220001"
+    invalido = PixQrCodeResponse(payload="x", expiration_date="31/12/2026 23:59")
+    assert invalido.expiration_date is None
+    assert PixQrCodeResponse().txid is None

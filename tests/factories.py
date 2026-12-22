@@ -16,11 +16,23 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.services.pix_brcode import crc16_ccitt
 
 BASE_ASAAS = "https://api-sandbox.asaas.com/v3"
 TOKEN_WEBHOOK = settings.ASAAS_WEBHOOK_TOKEN
 TABELAS_PERMITIDAS = frozenset(
     {"charges", "webhook_events", "ledger_entries", "reconciliation_logs"}
+)
+
+# Exemplos oficiais do Manual de Padroes para Iniciacao do Pix v2.11.0 (BCB):
+# QR estatico na p. 14 (CRC 1D3D) e QR dinamico na p. 29 (CRC 64E4).
+BRCODE_ESTATICO_MANUAL = (
+    "00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-426655440000"
+    "5204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D"
+)
+BRCODE_DINAMICO_MANUAL = (
+    "00020101021226700014br.gov.bcb.pix2548pix.example.com/8b3da2f39a4140d1a91abd93113bd441"
+    "5204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***630464E4"
 )
 
 
@@ -123,3 +135,43 @@ def somas_por_evento(db: Session) -> dict[str, int]:
         )
     ).all()
     return {linha[0]: int(linha[1]) for linha in resultado}
+
+
+def _tlv(campo: str, valor: str) -> str:
+    """Campo TLV do BR Code: id (2 digitos) + tamanho (2 digitos) + valor."""
+    return f"{campo}{len(valor):02d}{valor}"
+
+
+def montar_brcode(
+    *,
+    chave: str | None = "123e4567-e12b-12d1-a456-426655440000",
+    url: str | None = None,
+    txid: str = "***",
+    moeda: str = "986",
+    pais: str = "BR",
+    gui: str = "br.gov.bcb.pix",
+    valor: str | None = None,
+) -> str:
+    """Monta um BR Code EMV com CRC16 real para os testes do parser `pix_brcode`.
+
+    `url` presente gera QR dinamico (26-25) e omite a chave; sem `url`, vai a
+    chave em 26-01 (QR estatico). O CRC16 usa o mesmo `crc16_ccitt` de producao;
+    a confianca no algoritmo vem dos vetores oficiais do manual em
+    `tests/test_pix_brcode.py`.
+    """
+    conta = _tlv("00", gui)
+    if url is not None:
+        conta += _tlv("25", url)
+    elif chave is not None:
+        conta += _tlv("01", chave)
+    campos = [_tlv("00", "01"), _tlv("26", conta), _tlv("53", moeda)]
+    if valor is not None:
+        campos.append(_tlv("54", valor))
+    campos += [
+        _tlv("58", pais),
+        _tlv("59", "Fulano de Tal"),
+        _tlv("60", "BRASILIA"),
+        _tlv("62", _tlv("05", txid)),
+    ]
+    corpo = "".join(campos) + "6304"
+    return corpo + crc16_ccitt(corpo)
